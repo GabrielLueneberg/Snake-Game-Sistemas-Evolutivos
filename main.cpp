@@ -25,6 +25,11 @@
 //                          para jogar fases novas, sem treinar de novo
 //    main.exe --exportar   gera o gráfico (PNG) e o GIF a partir do que já
 //                          foi salvo (útil depois de interromper um treino)
+//    main.exe --diagnostico [N]  a rede treinada joga N fases novas (padrão 50)
+//                          e o programa resume comidas e motivos de fim
+//    --continuar-de <pasta> começa um experimento NOVO a partir da população
+//                          de outra pasta de resultados (ex.: perceptron),
+//                          sem alterar a pasta de origem
 //    --continuar           junto com o treino (com ou sem janela): continua
 //                          do último treino salvo em vez de começar do zero.
 //                          Ex.: aumente NUM_GENERATIONS e rode
@@ -53,6 +58,8 @@
 #include <cstdlib>
 #include <cstdint>
 #include <filesystem>
+#include <thread>
+#include <atomic>
 
 using namespace std;
 
@@ -65,8 +72,30 @@ using namespace std;
 //   1 -> 30 sensores: visão em 8 direções (parede, corpo, comida),
 //        espaço livre alcançável em cada movimento, posição do rabo
 //        e tamanho da cobra.  Ajudam a não se prender no próprio corpo.
+//   2 -> os 30 anteriores + 3 sensores "consigo alcançar meu rabo?"
+//        (um para cada movimento: reto, esquerda, direita).
+//   3 -> os 33 anteriores + 3 sensores de BURACO: "este movimento deixa
+//        casas livres presas, que nunca mais vou conseguir preencher?"
+//   Uma população treinada com um número menor pode continuar com um maior
+//   (--continuar-de): os pesos dos sensores novos começam em zero.
 #ifndef SENSORES_AVANCADOS
-#define SENSORES_AVANCADOS 1
+#define SENSORES_AVANCADOS 3
+#endif
+
+// REGRAS_NOVAS
+//   0 -> regras originais do treino
+//   1 -> regras pensadas para o fim do jogo, quando a cobra é grande:
+//        - limite de fome cresce com o tamanho da cobra
+//        - o prêmio por se aproximar da comida diminui conforme a cobra
+//          cresce (no fim do jogo, o caminho seguro costuma se afastar dela)
+//        - bônus grande por zerar o jogo
+//   2 -> tudo do 1, mais:
+//        - custo de tempo: cada passo custa um pouco (pressão leve para ir
+//          até a comida em vez de ficar passeando pelo tabuleiro)
+//        - penalidade por buraco: cada casa livre que a cobra deixa presa
+//          (que nunca mais vai conseguir preencher) tira pontos na hora
+#ifndef REGRAS_NOVAS
+#define REGRAS_NOVAS 2
 #endif
 
 // NEURONIOS_OCULTOS
@@ -82,12 +111,20 @@ const int CELL_SIZE  = 22;                     // pixels por celula
 const int GAME_PX    = CELL_COUNT * CELL_SIZE; // área do jogo (quadrada)
 
 // ----------------------------- Jogo / avaliação -----------------------------
-const int MAX_STEPS      = 100000; // limite de passos por partida (alto: só para garantir que termina)
+const int HOLE_MAX_SIZE  = 20;     // bolsão livre menor que isso, isolado, conta como buraco
+const int MAX_STEPS      = 500000; // limite de passos por partida (alto: só para garantir que termina)
 const int STARVE_LIMIT   = 300;  // passos sem comer -> morre de fome (evita loops infinitos)
+const int STARVE_POR_TAMANHO = 2;     // REGRAS_NOVAS: + 2 passos de fome por célula de corpo
+const int SHAPING_ATE_TAMANHO = 150;  // REGRAS_NOVAS: prêmio de aproximação some ao chegar nesse tamanho
+const double BONUS_ZERAR = 10000;     // REGRAS_NOVAS: bônus por preencher o tabuleiro
+const double CUSTO_POR_PASSO = 0.1;   // REGRAS_NOVAS 2: custo de cada passo (uma comida vale 100)
+const double PENALIDADE_BURACO = 5;   // REGRAS_NOVAS 2: pontos perdidos por casa deixada presa
 const int GAMES_PER_EVAL = 3;    // partidas por indivíduo (fases diferentes)
 
 // ----------------------------- Rede neural ----------------------------------
-const int N_INPUTS  = SENSORES_AVANCADOS ? 30 : 8;
+// Número de entradas de cada conjunto de sensores
+constexpr int InputsFor(int sens) { return sens >= 3 ? 36 : sens == 2 ? 33 : sens == 1 ? 30 : 8; }
+const int N_INPUTS  = InputsFor(SENSORES_AVANCADOS);
 const int N_HIDDEN  = NEURONIOS_OCULTOS;
 const int N_OUTPUTS = 3; // 0 = reto, 1 = esquerda, 2 = direita
 const int GENOME_SIZE = (N_HIDDEN == 0)
@@ -96,7 +133,7 @@ const int GENOME_SIZE = (N_HIDDEN == 0)
 
 // ----------------------------- Algoritmo genético ---------------------------
 const int      POP_SIZE        = 500;
-const int      NUM_GENERATIONS = 500;
+const int      NUM_GENERATIONS = 900;  // versão final: treino encerrado na geração 890
 const int      ELITE           = 2;    // melhores que sobrevivem intactos
 const int      TOURNAMENT_K    = 3;    // tamanho do torneio
 const double   CROSSOVER_RATE  = 0.7;
@@ -104,6 +141,18 @@ const double   SIGMA_INIT      = 0.5;  // passo de mutação inicial
 const double   SIGMA_MIN       = 0.01;
 const double   SIGMA_MAX       = 2.0;
 const unsigned GA_SEED         = 2026; // semente do AG (troque para outro experimento)
+
+// Núcleos usados para avaliar a população em paralelo.
+// 0 = automático (todos os processadores lógicos menos 1, para o computador
+// continuar respondendo). O resultado do treino é IDÊNTICO com qualquer valor:
+// cada indivíduo é avaliado do mesmo jeito, só que vários ao mesmo tempo.
+const int      NUM_THREADS     = 18;
+
+int ThreadCount() {
+    if (NUM_THREADS > 0) return NUM_THREADS;
+    int hc = (int)thread::hardware_concurrency();
+    return max(1, hc - 1);
+}
 
 double Now() {
     using namespace chrono;
@@ -204,8 +253,91 @@ public:
             if ((int)body.size() == CELL_COUNT * CELL_COUNT) { alive = false; reason = ZEROU; return; }
             PlaceFood();
         }
-        if (stepsSinceFood > STARVE_LIMIT) { alive = false; reason = FOME; }
+        if (stepsSinceFood > StarveLimit()) { alive = false; reason = FOME; }
         else if (steps >= MAX_STEPS) { alive = false; reason = LIMITE; }
+    }
+
+    int StarveLimit() const {
+        return REGRAS_NOVAS ? STARVE_LIMIT + STARVE_POR_TAMANHO * (int)body.size() : STARVE_LIMIT;
+    }
+
+    // Depois de ir para 'n', a cobra ainda consegue chegar até o próprio rabo?
+    // Se consegue, não está presa: o rabo vai abrindo espaço conforme ela anda.
+    double TailReachableAfter(Cell n) const {
+        if (IsBlocked(n)) return 0;
+        bool eat = (n == food);
+        Cell oldTail = body.back();
+        Cell newTail = eat ? body.back() : body[body.size() - 2]; // se comer, o rabo não anda
+        visitStamp++;
+        int head = 0, tail = 0;
+        queueBuf[tail++] = n;
+        visitMark[n.y * CELL_COUNT + n.x] = visitStamp;
+        while (head < tail) {
+            Cell c = queueBuf[head++];
+            for (int k = 0; k < 4; k++) {
+                Cell m = { c.x + DIRS[k].x, c.y + DIRS[k].y };
+                if (!Inside(m)) continue;
+                if (m == newTail) return 1;
+                int idx = m.y * CELL_COUNT + m.x;
+                if (visitMark[idx] == visitStamp) continue;
+                bool occupied = grid[idx] > 0 && !(m == oldTail && !eat); // o rabo antigo vai liberar a casa
+                if (occupied) continue;
+                visitMark[idx] = visitStamp;
+                queueBuf[tail++] = m;
+            }
+        }
+        return 0;
+    }
+
+    // Depois de ir para 'n', quantas casas livres ficam PRESAS em bolsões
+    // pequenos que a cobra não vai conseguir preencher (buracos)?
+    //
+    // Ao ocupar 'n', a cabeça pode fechar uma passagem e separar o espaço livre
+    // ao redor em pedaços. Olhamos cada vizinho livre de 'n': se ele ficar num
+    // pedaço pequeno (menos de HOLE_MAX_SIZE casas), separado do resto e sem o
+    // rabo dentro (o rabo libera espaço quando anda), esse pedaço é um buraco.
+    int HoleCellsAfter(Cell n) const {
+        if (IsBlocked(n)) return 0;
+        bool eat = (n == food);
+        Cell oldTail = body.back();
+        // ocupação do tabuleiro DEPOIS do movimento
+        auto occupied = [&](Cell m) {
+            if (!Inside(m) || m == n) return true;
+            int idx = m.y * CELL_COUNT + m.x;
+            return grid[idx] > 0 && !(m == oldTail && !eat); // o rabo antigo libera a casa
+        };
+
+        visitStamp++; // uma marca para todos os pedaços deste movimento
+        int components = 0, holeCells = 0;
+        for (int k = 0; k < 4; k++) {
+            Cell s = { n.x + DIRS[k].x, n.y + DIRS[k].y };
+            if (occupied(s) || visitMark[s.y * CELL_COUNT + s.x] == visitStamp) continue;
+            // novo pedaço: explora até HOLE_MAX_SIZE casas
+            components++;
+            int head = 0, tail = 0, size = 0;
+            bool hasTail = false;
+            queueBuf[tail++] = s;
+            visitMark[s.y * CELL_COUNT + s.x] = visitStamp;
+            while (head < tail && size < HOLE_MAX_SIZE) {
+                Cell c = queueBuf[head++];
+                size++;
+                if (c == oldTail && !eat) hasTail = true;
+                for (int d = 0; d < 4; d++) {
+                    Cell m = { c.x + DIRS[d].x, c.y + DIRS[d].y };
+                    if (occupied(m)) continue;
+                    int idx = m.y * CELL_COUNT + m.x;
+                    if (visitMark[idx] == visitStamp) continue;
+                    visitMark[idx] = visitStamp;
+                    queueBuf[tail++] = m;
+                }
+            }
+            bool small = (head >= tail) && size < HOLE_MAX_SIZE; // explorou tudo e é pequeno
+            if (small && !hasTail) holeCells += size;
+        }
+        // só é buraco se o movimento SEPAROU o espaço (mais de um pedaço);
+        // com um pedaço só, a cobra está apenas entrando num espaço apertado
+        // (isso o sensor de espaço livre já mostra)
+        return components >= 2 ? holeCells : 0;
     }
 
     // Quantas células livres a cobra alcança a partir de 'start' (até 'cap').
@@ -282,6 +414,23 @@ public:
 
         // [29] Tamanho da cobra
         in[29] = body.size() / 100.0;
+
+#if SENSORES_AVANCADOS >= 2
+        // [30..32] Depois de ir reto / esquerda / direita, ainda alcanço meu rabo?
+        //          (1 = sim, não fico preso; 0 = não)
+        for (int k = 0; k < 3; k++) {
+            Cell n = { h.x + DIRS[rel[k]].x, h.y + DIRS[rel[k]].y };
+            in[30 + k] = TailReachableAfter(n);
+        }
+#endif
+#if SENSORES_AVANCADOS >= 3
+        // [33..35] Ir reto / esquerda / direita deixaria casas presas (buracos)?
+        //          0 = não; cresce com o número de casas presas (1 = 10 ou mais)
+        for (int k = 0; k < 3; k++) {
+            Cell n = { h.x + DIRS[rel[k]].x, h.y + DIRS[rel[k]].y };
+            in[33 + k] = min(HoleCellsAfter(n), 10) / 10.0;
+        }
+#endif
 #else
         // [0..2] perigo imediato (frente/esq/dir)  [3..5] 1/distância do obstáculo
         int rel[3] = { dir, (dir + 3) % 4, (dir + 1) % 4 };
@@ -353,12 +502,31 @@ double PlayGame(const vector<double>& w, unsigned seed, int& foodsOut) {
         Cell oldFood     = g.food;
         int  before      = Manhattan(g.body[0], oldFood);
         int  foodsBefore = g.foods;
+        int  newDir      = ChooseDirection(w, g);
 
-        g.Step(ChooseDirection(w, g));
+        // Regras 2: quantas casas este movimento deixa presas? (antes de andar)
+        int holes = 0;
+        if (REGRAS_NOVAS >= 2) {
+            int d = ((newDir + 2) % 4 != g.dir) ? newDir : g.dir;
+            holes = g.HoleCellsAfter({ g.body[0].x + DIRS[d].x, g.body[0].y + DIRS[d].y });
+        }
 
+        g.Step(newDir);
+
+        if (g.reason == ZEROU) { fit += 100 + (REGRAS_NOVAS ? BONUS_ZERAR : 0); break; } // ganhou o jogo!
         if (g.reason == PAREDE || g.reason == CORPO || g.reason == FOME) { fit -= 20; break; } // morreu
-        if (g.foods > foodsBefore) fit += 100;              // comeu
-        else fit += (Manhattan(g.body[0], oldFood) < before) ? 1.0 : -1.5; // aproximou / afastou
+
+        // Regras 2: custo de tempo e penalidade por deixar casas presas
+        if (REGRAS_NOVAS >= 2) fit -= CUSTO_POR_PASSO + PENALIDADE_BURACO * holes;
+
+        if (g.foods > foodsBefore) { fit += 100; continue; } // comeu
+
+        // Aproximou (+1) ou afastou (-1,5) da comida. Com as regras novas, esse
+        // prêmio diminui conforme a cobra cresce: no fim do jogo, o caminho
+        // seguro muitas vezes se afasta da comida, e não deve ser punido.
+        double shaping = 1.0;
+        if (REGRAS_NOVAS) shaping = max(0.0, 1.0 - (double)g.body.size() / SHAPING_ATE_TAMANHO);
+        fit += shaping * ((Manhattan(g.body[0], oldFood) < before) ? 1.0 : -1.5);
     }
     foodsOut = g.foods;
     return fit;
@@ -380,7 +548,16 @@ public:
     size_t evalIndex  = 0;
     mt19937 rng;
 
+    // Threads da avaliação paralela
+    vector<thread> workers;
+    atomic<size_t> nextIndex{ 0 }, doneCount{ 0 };
+    atomic<bool>   stopFlag{ false };
+
     GeneticAlgorithm() : rng(GA_SEED) {}
+
+    // Se o programa fechar no meio de uma geração, avisa as threads para
+    // pararem e espera por elas (a geração incompleta é descartada).
+    ~GeneticAlgorithm() { StopWorkers(); }
 
     double Gauss()   { return normal_distribution<double>(0.0, 1.0)(rng); }
     double Uniform() { return uniform_real_distribution<double>(0.0, 1.0)(rng); }
@@ -416,16 +593,44 @@ public:
 
     // Avalia indivíduos até gastar 'budget' segundos (mantém a janela fluida).
     // Retorna true quando a geração inteira foi avaliada.
-    bool EvaluateSome(double budget) {
-        double start = Now();
-        while (evalIndex < pop.size()) {
-            Evaluate(pop[evalIndex++]);
-            if (Now() - start > budget) break;
+    // Avaliação em PARALELO: várias threads pegam indivíduos de uma fila
+    // (contador atômico) e jogam suas partidas ao mesmo tempo. Cada indivíduo
+    // usa só os seus próprios dados e as fases da geração, então o resultado
+    // é exatamente o mesmo da avaliação um por um.
+    //
+    // 'wait' = true : espera a geração inteira terminar (modo sem janela)
+    // 'wait' = false: só verifica se terminou (a janela continua fluida)
+    // Retorna true quando a geração inteira foi avaliada.
+    bool EvaluateGeneration(bool wait) {
+        if (evalIndex >= pop.size()) return true; // já avaliada
+        if (workers.empty()) {
+            nextIndex = 0;
+            doneCount = 0;
+            stopFlag  = false;
+            int n = min<int>(ThreadCount(), (int)pop.size());
+            for (int t = 0; t < n; t++)
+                workers.emplace_back([this] {
+                    size_t i;
+                    while (!stopFlag && (i = nextIndex++) < pop.size()) {
+                        Evaluate(pop[i]);
+                        doneCount++;
+                    }
+                });
         }
-        if (evalIndex < pop.size()) return false;
+        if (!wait && doneCount < pop.size()) return false;
+
+        for (auto& t : workers) t.join();
+        workers.clear();
+        evalIndex = pop.size();
         sort(pop.begin(), pop.end(),
              [](const Individual& a, const Individual& b) { return a.fitness > b.fitness; });
         return true;
+    }
+
+    void StopWorkers() {
+        stopFlag = true;
+        for (auto& t : workers) t.join();
+        workers.clear();
     }
 
     // Estatísticas da geração recém-avaliada
@@ -515,7 +720,11 @@ string AppDir() { return string(GetApplicationDirectory()); }
 //   resultados/perceptron_sensores_simples/   ...
 string ConfigName() {
     string n = (N_HIDDEN == 0) ? "perceptron" : "multicamada_" + to_string(N_HIDDEN) + "_ocultos";
-    if (!SENSORES_AVANCADOS) n += "_sensores_simples";
+    if (SENSORES_AVANCADOS == 0) n += "_sensores_simples";
+    if (SENSORES_AVANCADOS >= 2) n += "_sensor_rabo";
+    if (SENSORES_AVANCADOS >= 3) n += "_buraco";
+    if (REGRAS_NOVAS == 1)       n += "_regras_novas";
+    if (REGRAS_NOVAS >= 2)       n += "_regras_v2";
     return n;
 }
 
@@ -523,7 +732,9 @@ string ConfigName() {
 string ConfigLabel() {
     string n = (N_HIDDEN == 0) ? "Perceptron de uma camada"
                                : "Perceptron multicamadas (" + to_string(N_HIDDEN) + " neurônios ocultos)";
-    n += SENSORES_AVANCADOS ? " · 30 sensores" : " · 8 sensores";
+    n += " · " + to_string(N_INPUTS) + " sensores";
+    if (REGRAS_NOVAS == 1) n += " · regras novas";
+    if (REGRAS_NOVAS >= 2) n += " · regras v2 (custo de tempo + penalidade por buraco)";
     return n;
 }
 
@@ -860,18 +1071,47 @@ void SaveCheckpoint(const GeneticAlgorithm& ga) {
     rename(tmp.c_str(), CheckpointPath().c_str());
 }
 
-bool LoadCheckpoint(GeneticAlgorithm& ga, string& err) {
-    ifstream f(CheckpointPath());
-    if (!f) { err = "Nao encontrei " + CheckpointPath() + "\nRode um treino antes de usar --continuar."; return false; }
+// Adapta pesos de uma rede com 'oldInputs' entradas para a rede atual,
+// acrescentando PESO ZERO para as entradas novas (que ficam no fim da lista).
+// Com peso zero, o sensor novo não muda nada no comportamento: a cobra joga
+// exatamente como antes, e a evolução aprende a usar o sensor aos poucos.
+void ExpandWeights(vector<double>& w, int oldInputs) {
+    int extra = N_INPUTS - oldInputs;
+    if (extra <= 0) return;
+    int firstLayer = (N_HIDDEN == 0) ? N_OUTPUTS : N_HIDDEN; // neurônios ligados às entradas
+    vector<double> out;
+    out.reserve(GENOME_SIZE);
+    size_t p = 0;
+    for (int n = 0; n < firstLayer; n++) {
+        out.push_back(w[p++]);                                   // bias
+        for (int i = 0; i < oldInputs; i++) out.push_back(w[p++]);
+        for (int e = 0; e < extra; e++) out.push_back(0.0);      // sensores novos
+    }
+    while (p < w.size()) out.push_back(w[p++]);                  // camada de saída (se houver oculta)
+    w = move(out);
+}
+
+// Carrega uma população salva. Aceita também uma população treinada com
+// menos sensores (adiciona os sensores novos com peso zero).
+// 'expanded' informa se houve essa adaptação.
+bool LoadCheckpointFrom(const string& path, GeneticAlgorithm& ga, string& err, bool* expanded = nullptr) {
+    ifstream f(path);
+    if (!f) { err = "Nao encontrei " + path + "\nRode um treino antes."; return false; }
     string line, key;
     getline(f, line); // comentário
     int sens = -1, hid = -1, genes = -1, popn = -1, gen = -1;
     f >> key >> sens >> key >> hid >> key >> genes >> key >> popn >> key >> gen;
-    if (!f) { err = "Arquivo invalido: " + CheckpointPath(); return false; }
-    if (sens != SENSORES_AVANCADOS || hid != N_HIDDEN || genes != GENOME_SIZE || popn != POP_SIZE) {
-        err = "O treino salvo nao combina com a configuracao atual\n"
-              "(SENSORES_AVANCADOS, NEURONIOS_OCULTOS ou POP_SIZE mudaram).\n"
-              "Volte as constantes ou comece um treino novo (sem --continuar).";
+    if (!f) { err = "Arquivo invalido: " + path; return false; }
+
+    bool sameSensors = (sens == SENSORES_AVANCADOS);
+    bool canExpand   = (sens >= 1 && sens < SENSORES_AVANCADOS); // 1->2, 1->3, 2->3
+    if (hid != N_HIDDEN || popn != POP_SIZE || !(sameSensors || canExpand)) {
+        err = "A populacao salva nao combina com a configuracao atual.\n"
+              "Salva:  SENSORES_AVANCADOS=" + to_string(sens) + "  NEURONIOS_OCULTOS=" + to_string(hid) +
+              "  POP_SIZE=" + to_string(popn) +
+              "\nCodigo: SENSORES_AVANCADOS=" + to_string(SENSORES_AVANCADOS) + "  NEURONIOS_OCULTOS=" +
+              to_string(N_HIDDEN) + "  POP_SIZE=" + to_string(POP_SIZE) +
+              "\n(Sensores podem aumentar: 1 -> 2 -> 3; os outros precisam ser iguais.)";
         return false;
     }
     f >> key >> ga.rng;
@@ -884,17 +1124,67 @@ bool LoadCheckpoint(GeneticAlgorithm& ga, string& err) {
         f >> ind.sigma >> ind.fitness >> ind.foods;
         ind.w.resize(genes);
         for (double& x : ind.w) f >> x;
+        if (canExpand) ExpandWeights(ind.w, InputsFor(sens));
     }
-    if (!f) { err = "Arquivo incompleto: " + CheckpointPath(); return false; }
+    if (!f) { err = "Arquivo incompleto: " + path; return false; }
     ga.generation = gen;
     ga.evalIndex  = ga.pop.size();
+    if (expanded) *expanded = canExpand;
     return true;
+}
+
+bool LoadCheckpoint(GeneticAlgorithm& ga, string& err) {
+    return LoadCheckpointFrom(CheckpointPath(), ga, err);
+}
+
+// Marca de onde o experimento atual partiu (desenhada no gráfico)
+struct Origin { int gen = 0; string from; };
+string OriginPath() { return ResultDir() + "origem.txt"; }
+Origin ReadOrigin() {
+    Origin o;
+    ifstream f(OriginPath());
+    if (f) { f >> o.gen; getline(f, o.from); getline(f, o.from); }
+    return o;
 }
 
 // Prepara o algoritmo: do zero, ou continuando do último checkpoint.
 // No segundo caso, mantém o histórico do CSV até a geração salva.
-bool StartTraining(GeneticAlgorithm& ga, bool cont, ofstream& csv, string& err) {
+bool StartTraining(GeneticAlgorithm& ga, bool cont, const string& contFrom,
+                   ofstream& csv, string& err) {
+    // --continuar-de <pasta>: começa este experimento a partir da população
+    // de OUTRO experimento (por exemplo, com regras ou sensores novos).
+    // A pasta de origem não é alterada.
+    if (!contFrom.empty()) {
+        string dir = AppDir() + "resultados/" + contFrom + "/";
+        if (dir == ResultDir()) {
+            err = "A pasta de origem e a mesma deste experimento. Use --continuar.";
+            return false;
+        }
+        bool expanded = false;
+        if (!LoadCheckpointFrom(dir + "populacao.txt", ga, err, &expanded)) return false;
+        int done = ga.generation + 1;
+        if (done >= NUM_GENERATIONS) {
+            err = "A populacao de origem ja tem " + to_string(done) + " geracoes.\n"
+                  "Aumente NUM_GENERATIONS no main.cpp.";
+            return false;
+        }
+        // Copia o histórico da origem, para o gráfico mostrar a evolução inteira
+        vector<GenStats> old = ReadCsv(dir + "evolucao.csv");
+        csv.open(CsvPath());
+        csv << CSV_HEADER;
+        for (auto& st : old)
+            if (st.gen <= done) WriteCsvLine(csv, st);
+        ofstream o(OriginPath());
+        o << done << "\n" << contFrom << "\n";
+        printf("Novo experimento partindo da populacao de '%s' (geracao %d)%s\n",
+               contFrom.c_str(), done, expanded ? "\nSensores novos adicionados com peso zero." : "");
+        printf("Treinando da geracao %d ate a %d\n", done, NUM_GENERATIONS);
+        ga.NextGeneration();
+        return true;
+    }
+
     if (!cont) {
+        remove(OriginPath().c_str()); // treino do zero: sem origem
         ga.Init();
         csv.open(CsvPath());
         csv << CSV_HEADER;
@@ -929,11 +1219,11 @@ void DrawGame(const Game& g) {
                       CELL_SIZE - 2, CELL_SIZE - 2, i == 0 ? BLUE : GREEN);
 }
 
-int RunTraining(const char* argv0, bool cont) {
+int RunTraining(const char* argv0, bool cont, const string& contFrom) {
     GeneticAlgorithm ga;
     ofstream csv;
     string err;
-    if (!StartTraining(ga, cont, csv, err)) { cerr << err << endl; return 1; }
+    if (!StartTraining(ga, cont, contFrom, csv, err)) { cerr << err << endl; return 1; }
 
     LaunchChartWindow(argv0);
 
@@ -959,7 +1249,7 @@ int RunTraining(const char* argv0, bool cont) {
 
     while (!WindowShouldClose()) {
         // ---------------- Treino (um pedaco por frame) ----------------
-        if (!trainingDone && ga.EvaluateSome(0.012)) {
+        if (!trainingDone && ga.EvaluateGeneration(false)) {
             GenStats s = ga.Stats();
             WriteCsvLine(csv, s);
             PrintStats(s);
@@ -1047,7 +1337,8 @@ double NiceStep(double range, int targetTicks) {
 
 // Um painel com eixos, grade, várias curvas e legenda
 void DrawPanel(Rectangle r, const vector<int>& gens, const vector<Series>& series,
-               const char* yLabel, bool xLabels, const Font& font, float u, int yTicks) {
+               const char* yLabel, bool xLabels, const Font& font, float u, int yTicks,
+               int markGen = 0) {
     // O eixo vai até NUM_GENERATIONS, ou mais se o CSV tiver mais gerações
     // (por exemplo, um treino continuado além do valor deste executável)
     double xMax = max(NUM_GENERATIONS, gens.empty() ? 0 : gens.back());
@@ -1089,6 +1380,13 @@ void DrawPanel(Rectangle r, const vector<int>& gens, const vector<Series>& serie
     }
     DrawRectangleLinesEx(r, 1.5f * u, C_TEXT);
 
+    // Linha tracejada na geração em que o experimento atual começou
+    if (markGen > 0 && markGen <= xMax) {
+        float x = PX(markGen);
+        for (float y = r.y; y < r.y + r.height; y += 14 * u)
+            DrawLineEx({ x, y }, { x, min(y + 8 * u, r.y + r.height) }, 2 * u, Color{ 120, 120, 130, 255 });
+    }
+
     // Rótulo do eixo Y (vertical)
     float ls = 23 * u;
     Vector2 ym = MeasureTextEx(font, yLabel, ls, 0);
@@ -1117,7 +1415,7 @@ void DrawPanel(Rectangle r, const vector<int>& gens, const vector<Series>& serie
 }
 
 // Figura completa em W x H (serve para a tela e para o PNG)
-void DrawChart(const vector<GenStats>& d, int W, int H, const Font& font) {
+void DrawChart(const vector<GenStats>& d, int W, int H, const Font& font, const Origin& origin = Origin()) {
     const float u = H / 900.0f; // tudo escala junto com a figura
     ClearBackground(WHITE);
 
@@ -1149,8 +1447,15 @@ void DrawChart(const vector<GenStats>& d, int W, int H, const Font& font) {
     Rectangle pTop = { left, top, W - left - right, avail * 0.62f };
     Rectangle pBot = { left, top + pTop.height + gap, W - left - right, avail * 0.38f };
 
-    DrawPanel(pTop, gens, { best, mean }, "Fitness", false, font, u, 6);
-    DrawPanel(pBot, gens, { div, sig }, "Desvio (pesos)", true, font, u, 3);
+    DrawPanel(pTop, gens, { best, mean }, "Fitness", false, font, u, 6, origin.gen);
+    DrawPanel(pBot, gens, { div, sig }, "Desvio (pesos)", true, font, u, 3, origin.gen);
+
+    // Legenda da linha tracejada
+    if (origin.gen > 0) {
+        string t = "- - -  geração " + to_string(origin.gen) + ": início deste experimento (antes: " + origin.from + ")";
+        float s2 = 17 * u;
+        DrawTextEx(font, t.c_str(), { pTop.x, pTop.y - 26 * u }, s2, 0, GRAY);
+    }
 
     float ls = 23 * u;
     Vector2 xm = MeasureTextEx(font, "Geração", ls, 0);
@@ -1177,11 +1482,11 @@ void DrawChart(const vector<GenStats>& d, int W, int H, const Font& font) {
 }
 
 // Renderiza em 2x e reduz (supersampling = linhas suaves) e salva o PNG
-void ExportChartPNG(const vector<GenStats>& d, const Font& font, const string& path) {
+void ExportChartPNG(const vector<GenStats>& d, const Font& font, const string& path, const Origin& origin) {
     const int W = 2400, H = 1500, SS = 2;
     RenderTexture2D rt = LoadRenderTexture(W * SS, H * SS);
     BeginTextureMode(rt);
-    DrawChart(d, W * SS, H * SS, font);
+    DrawChart(d, W * SS, H * SS, font, origin);
     EndTextureMode();
     Image img = LoadImageFromTexture(rt.texture);
     ImageFlipVertical(&img);
@@ -1221,6 +1526,7 @@ int RunChartWindow() {
 
     Font font = LoadChartFont();
     vector<GenStats> data;
+    Origin origin;
     double lastRead = -10;
     bool exported = false;
     string msg;
@@ -1229,13 +1535,14 @@ int RunChartWindow() {
     while (!WindowShouldClose()) {
         if (GetTime() - lastRead > 0.5) {
             data = ReadCsv(CsvPath());
+            origin = ReadOrigin();
             lastRead = GetTime();
             if (data.size() < (size_t)NUM_GENERATIONS) exported = false; // treino reiniciado
         }
 
         bool finished = !data.empty() && data.back().gen >= NUM_GENERATIONS;
         if ((finished && !exported) || IsKeyPressed(KEY_S)) {
-            ExportChartPNG(data, font, PngPath());
+            ExportChartPNG(data, font, PngPath(), ReadOrigin());
             exported = true;
             msg = "PNG salvo: " + PngPath();
             msgTime = GetTime();
@@ -1243,7 +1550,7 @@ int RunChartWindow() {
         }
 
         BeginDrawing();
-        DrawChart(data, GetScreenWidth(), GetScreenHeight(), font);
+        DrawChart(data, GetScreenWidth(), GetScreenHeight(), font, origin);
         float u = GetScreenHeight() / 900.0f;
         const char* hint = (GetTime() - msgTime < 4) ? msg.c_str()
                                                      : "S: salvar PNG em alta resolução";
@@ -1270,7 +1577,7 @@ void ExportResults(const Individual& best, unsigned seed) {
     SetConfigFlags(FLAG_WINDOW_HIDDEN);
     InitWindow(320, 200, "exportando");
     Font font = LoadChartFont();
-    ExportChartPNG(ReadCsv(CsvPath()), font, PngPath());
+    ExportChartPNG(ReadCsv(CsvPath()), font, PngPath(), ReadOrigin());
     if (font.texture.id != GetFontDefault().texture.id) UnloadFont(font);
     CloseWindow();
 
@@ -1283,16 +1590,18 @@ void ExportResults(const Individual& best, unsigned seed) {
 //  Modo --sem-janela: treino o mais rápido possível, só no terminal.
 //  No fim, gera o gráfico (PNG) e a animação do melhor (GIF).
 // ============================================================================
-int RunHeadless(bool cont) {
-    printf("Sensores: %s (%d entradas) | neuronios ocultos: %d | genes: %d\n",
-           SENSORES_AVANCADOS ? "avancados" : "simples", N_INPUTS, N_HIDDEN, GENOME_SIZE);
+int RunHeadless(bool cont, const string& contFrom) {
+    printf("Sensores: %s (%d entradas) | neuronios ocultos: %d | genes: %d | threads: %d\n",
+           SENSORES_AVANCADOS == 0 ? "simples" : SENSORES_AVANCADOS == 1 ? "avancados" :
+           SENSORES_AVANCADOS == 2 ? "avancados + rabo" : "avancados + rabo + buraco",
+           N_INPUTS, N_HIDDEN, GENOME_SIZE, ThreadCount());
     GeneticAlgorithm ga;
     ofstream csv;
     string err;
-    if (!StartTraining(ga, cont, csv, err)) { fprintf(stderr, "%s\n", err.c_str()); return 1; }
+    if (!StartTraining(ga, cont, contFrom, csv, err)) { fprintf(stderr, "%s\n", err.c_str()); return 1; }
     double t0 = Now();
     while (true) {
-        ga.EvaluateSome(1e9);
+        ga.EvaluateGeneration(true);
         GenStats s = ga.Stats();
         WriteCsvLine(csv, s);
         PrintStats(s);
@@ -1400,17 +1709,88 @@ int RunPlay(const string& path) {
 }
 
 // ============================================================================
+//  Modo --diagnostico: a rede treinada joga várias fases NOVAS (nunca vistas
+//  no treino) e o programa resume como ela se saiu e por que as partidas
+//  terminaram. Não treina nada.
+// ============================================================================
+int RunDiagnostic(int games) {
+    Individual best;
+    int gen = 0;
+    string err;
+    if (!LoadBest(BestPath(), best, gen, err)) { fprintf(stderr, "%s\n", err.c_str()); return 1; }
+    printf("Diagnostico: rede da geracao %d jogando %d fases novas (tabuleiro %dx%d)\n",
+           gen, games, CELL_COUNT, CELL_COUNT);
+    printf("Maximo possivel: %d comidas. Isso pode demorar alguns minutos...\n\n", CELL_COUNT * CELL_COUNT - 3);
+
+    // Fases fixas (sempre as mesmas, para comparar redes diferentes de forma justa)
+    vector<unsigned> seeds(games);
+    mt19937 sg(424242);
+    for (auto& sd : seeds) sd = sg();
+
+    vector<int> foods(games), steps(games);
+    vector<EndReason> reasons(games);
+    atomic<int> next{ 0 }, done{ 0 };
+    vector<thread> workers;
+    for (int t = 0; t < min(ThreadCount(), games); t++)
+        workers.emplace_back([&] {
+            int i;
+            while ((i = next++) < games) {
+                Game g(seeds[i]);
+                while (g.alive) g.Step(ChooseDirection(best.w, g));
+                foods[i] = g.foods; steps[i] = g.steps; reasons[i] = g.reason;
+                done++;
+            }
+        });
+    double t0 = Now();
+    while (done < games) {
+        printf("\r  partidas concluidas: %d/%d", (int)done, games);
+        fflush(stdout);
+        this_thread::sleep_for(chrono::milliseconds(500));
+    }
+    for (auto& t : workers) t.join();
+    printf("\r  partidas concluidas: %d/%d  (%.0f s)\n\n", games, games, Now() - t0);
+
+    vector<int> sorted = foods;
+    sort(sorted.begin(), sorted.end());
+    double mean = 0, meanSteps = 0;
+    for (int i = 0; i < games; i++) { mean += foods[i]; meanSteps += steps[i]; }
+    mean /= games; meanSteps /= games;
+    int maxFood = CELL_COUNT * CELL_COUNT - 3;
+    printf("Comidas: media %.1f | mediana %d | minimo %d | maximo %d  (%.0f%% do maximo, em media)\n",
+           mean, sorted[games / 2], sorted.front(), sorted.back(), 100.0 * mean / maxFood);
+    printf("Passos por comida (media): %.0f\n", mean > 0 ? meanSteps / mean : 0.0);
+
+    const EndReason all[] = { ZEROU, CORPO, PAREDE, FOME, LIMITE };
+    printf("\nComo as partidas terminaram:\n");
+    for (EndReason r : all) {
+        int c = (int)count(reasons.begin(), reasons.end(), r);
+        if (c == 0) continue;
+        double avgFood = 0;
+        for (int i = 0; i < games; i++) if (reasons[i] == r) avgFood += foods[i];
+        printf("  %-40s %4d partidas (%3.0f%%)  media de %.0f comidas\n",
+               EndReasonText(r), c, 100.0 * c / games, avgFood / c);
+    }
+    return 0;
+}
+
+// ============================================================================
 //  main
 // ============================================================================
 int main(int argc, char** argv) {
     bool chart = false, headless = false, play = false, cont = false, exportOnly = false;
-    string playPath = BestPath();
+    int diagGames = 0;
+    string playPath = BestPath(), contFrom;
     for (int i = 1; i < argc; i++) {
         string a = argv[i];
         if      (a == "--grafico")    chart = true;
         else if (a == "--sem-janela") headless = true;
         else if (a == "--continuar")  cont = true;
         else if (a == "--exportar")   exportOnly = true;
+        else if (a == "--continuar-de" && i + 1 < argc) contFrom = argv[++i];
+        else if (a == "--diagnostico") {
+            diagGames = 50;
+            if (i + 1 < argc && argv[i + 1][0] != '-') diagGames = max(1, atoi(argv[++i]));
+        }
         else if (a == "--jogar") {
             play = true;
             if (i + 1 < argc && argv[i + 1][0] != '-') playPath = argv[++i];
@@ -1420,9 +1800,12 @@ int main(int argc, char** argv) {
                    "  main.exe                          treino com janelas\n"
                    "  main.exe --sem-janela             treino so no terminal\n"
                    "  main.exe [--sem-janela] --continuar   continua o ultimo treino\n"
+                   "  main.exe [--sem-janela] --continuar-de <pasta>   novo experimento a partir\n"
+                   "                                    da populacao de outra pasta de resultados\n"
                    "  main.exe --grafico                so o grafico\n"
                    "  main.exe --exportar               gera PNG e GIF do que ja foi salvo\n"
-                   "  main.exe --jogar [arquivo.txt]    joga com a rede treinada\n", a.c_str());
+                   "  main.exe --jogar [arquivo.txt]    joga com a rede treinada\n"
+                   "  main.exe --diagnostico [N]        joga N fases novas (padrao 50) e resume\n", a.c_str());
             return 1;
         }
     }
@@ -1431,7 +1814,8 @@ int main(int argc, char** argv) {
 
     if (chart)      return RunChartWindow();
     if (exportOnly) return RunExport();
+    if (diagGames)  return RunDiagnostic(diagGames);
     if (play)     return RunPlay(playPath);
-    if (headless) return RunHeadless(cont);
-    return RunTraining(argv[0], cont);
+    if (headless) return RunHeadless(cont, contFrom);
+    return RunTraining(argv[0], cont, contFrom);
 }
