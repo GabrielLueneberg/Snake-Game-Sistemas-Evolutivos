@@ -1,4 +1,4 @@
-# 🐍 Snake Evolutivo — Perceptron treinado por Algoritmo Genético
+# Snake Evolutivo — Perceptron treinado por Algoritmo Genético
 
 Um agente aprende sozinho a jogar o **jogo da cobrinha (Snake)**. Ninguém programa as regras de como jogar: o "cérebro" da cobra é uma pequena **rede neural (perceptron)**, e os pesos dessa rede são descobertos por um **Algoritmo Genético** inspirado na **teoria da evolução de Charles Darwin**. A cada geração, as cobras mais aptas se reproduzem, seus filhos herdam (com pequenas mutações) os genes dos pais e, aos poucos, a população aprende a buscar comida e a não morrer.
 
@@ -8,7 +8,7 @@ Projeto desenvolvido para a disciplina **SSC0713 (ICMC-USP)**, em C++ com a bibl
 
 ---
 
-## 📸 Demonstração
+## Demonstração
 
 ### Versão final zerando o jogo
 
@@ -28,7 +28,7 @@ Melhor indivíduo da geração 890 (36 sensores, regras originais + todas as reg
 
 ### Com e sem o sensor de buraco
 
-À esquerda, a versão final: ela enche o tabuleiro **de fora para dentro, em camadas**, e o espaço livre fica sempre num bloco só. À direita, a versão sem o sensor de buraco: o corpo fica cheio de casas vazias isoladas, até que a cobra se prende. A explicação completa está em [Com e sem o sensor de buraco](#-com-e-sem-o-sensor-de-buraco).
+À esquerda, a versão final: ela enche o tabuleiro **de fora para dentro, em camadas**, e o espaço livre fica sempre num bloco só. À direita, a versão sem o sensor de buraco: o corpo fica cheio de casas vazias isoladas, até que a cobra se prende. A explicação completa está em [Com e sem o sensor de buraco](#com-e-sem-o-sensor-de-buraco).
 
 <table align="center">
   <tr>
@@ -53,26 +53,26 @@ Melhor indivíduo da geração 890 (36 sensores, regras originais + todas as reg
 
 ---
 
-## 📑 Sumário
+## Sumário
 
-1. [A teoria de Darwin por trás do algoritmo](#-a-teoria-de-darwin-por-trás-do-algoritmo)
-2. [Visão geral do algoritmo](#-visão-geral-do-algoritmo)
-3. [A rede neural em detalhe](#-a-rede-neural-em-detalhe)
-4. [Fitness: como medimos a aptidão](#-fitness-como-medimos-a-aptidão)
-5. [Seleção, cruzamento e mutação](#-seleção-cruzamento-e-mutação)
-6. [Como ler o gráfico](#-como-ler-o-gráfico)
-7. [Resultados](#-resultados)
-8. [Com e sem o sensor de buraco](#-com-e-sem-o-sensor-de-buraco)
-9. [A cobra aprendeu a correr atrás do próprio rabo](#-a-cobra-aprendeu-a-correr-atrás-do-próprio-rabo)
-10. [Como jogam os melhores jogadores humanos](#-como-jogam-os-melhores-jogadores-humanos)
-11. [Parâmetros](#-parâmetros)
-12. [Como compilar e executar](#-como-compilar-e-executar)
-13. [Estrutura do projeto](#-estrutura-do-projeto)
-14. [Referências](#-referências)
+1. [A teoria de Darwin por trás do algoritmo](#a-teoria-de-darwin-por-trás-do-algoritmo)
+2. [Visão geral do algoritmo](#visão-geral-do-algoritmo)
+3. [A rede neural em detalhe](#a-rede-neural-em-detalhe)
+4. [Fitness: como medimos a aptidão](#fitness-como-medimos-a-aptidão)
+5. [Seleção, cruzamento e mutação](#seleção-cruzamento-e-mutação)
+6. [Como ler o gráfico](#como-ler-o-gráfico)
+7. [Resultados](#resultados)
+8. [Com e sem o sensor de buraco](#com-e-sem-o-sensor-de-buraco)
+9. [A cobra aprendeu a correr atrás do próprio rabo](#a-cobra-aprendeu-a-correr-atrás-do-próprio-rabo)
+10. [Como jogam os melhores jogadores humanos](#como-jogam-os-melhores-jogadores-humanos)
+11. [Parâmetros](#parâmetros)
+12. [Como compilar e executar](#como-compilar-e-executar)
+13. [Estrutura do projeto](#estrutura-do-projeto)
+14. [Referências](#referências)
 
 ---
 
-## 🧬 A teoria de Darwin por trás do algoritmo
+## A teoria de Darwin por trás do algoritmo
 
 Em *A Origem das Espécies* (1859), Charles Darwin propôs que as espécies se transformam ao longo do tempo pelo mecanismo de **seleção natural**. A ideia pode ser resumida em alguns princípios:
 
@@ -106,7 +106,7 @@ Um ponto importante é que **a variação é cega**: uma mutação não acontece
 
 ---
 
-## ⚙️ Visão geral do algoritmo
+## Visão geral do algoritmo
 
 ```mermaid
 flowchart TD
@@ -135,7 +135,7 @@ Durante o treino, o programa abre **duas janelas**:
 
 ---
 
-## 🧠 A rede neural em detalhe
+## A rede neural em detalhe
 
 ### Resumo
 
@@ -257,11 +257,11 @@ Para medir a importância de cada grupo de sensores, zeramos os pesos desse grup
 | Sem os 3 pesos do **sensor de rabo alcançável** | 0 | 0 / 200 | 0 |
 
 - Sem o **sensor de rabo**, a cobra não come nada: ela fica girando num quadradinho 2 × 2, literalmente correndo atrás do próprio rabo, até morrer de fome. A preferência embutida no *bias* (virar à direita) só é "freada" por esse sensor.
-- Sem o **sensor de buraco**, a cobra vence as mesmas 151 fases, mas cria **cerca de 50% mais casas presas**. Ou seja, depois de treinada, a rede usa o sensor de buraco como um **ajuste fino**; a estratégia principal (encher o tabuleiro em camadas) já está gravada nos outros pesos. A seção [Com e sem o sensor de buraco](#-com-e-sem-o-sensor-de-buraco) discute o que isso significa.
+- Sem o **sensor de buraco**, a cobra vence as mesmas 151 fases, mas cria **cerca de 50% mais casas presas**. Ou seja, depois de treinada, a rede usa o sensor de buraco como um **ajuste fino**; a estratégia principal (encher o tabuleiro em camadas) já está gravada nos outros pesos. A seção [Com e sem o sensor de buraco](#com-e-sem-o-sensor-de-buraco) discute o que isso significa.
 
 ---
 
-## 🏆 Fitness: como medimos a aptidão
+## Fitness: como medimos a aptidão
 
 O **fitness** é a "nota" de cada indivíduo e faz o papel do ambiente na seleção natural. A cobra não conhece essa nota; ela só é calculada depois que a cobra joga. As regras se dividem em **originais**, usadas desde o início do projeto, e **novas**, acrescentadas em duas etapas conforme os experimentos mostravam onde a cobra falhava. A versão final usa todas.
 
@@ -299,7 +299,7 @@ Mudar o fitness é mudar o critério de seleção, ou seja, o ambiente. A penali
 
 ---
 
-## 🔀 Seleção, cruzamento e mutação
+## Seleção, cruzamento e mutação
 
 ### Elitismo
 Os **2 melhores** indivíduos passam para a próxima geração sem alterações, como um organismo que sobrevive a mais de uma estação reprodutiva. Isso garante que a melhor solução encontrada nunca se perca. Eles também são reavaliados nas fases novas.
@@ -324,7 +324,7 @@ Ninguém diz ao algoritmo qual deve ser o σ. Indivíduos com um σ que gera fil
 
 ---
 
-## 📈 Como ler o gráfico
+## Como ler o gráfico
 
 O gráfico tem dois painéis, com as **gerações** no eixo horizontal.
 
@@ -356,7 +356,7 @@ Os dados de cada geração também são salvos em `evolucao.csv`:
 
 ---
 
-## 📊 Resultados
+## Resultados
 
 ### Linha do tempo dos experimentos
 
@@ -431,7 +431,7 @@ O modo `--diagnostico` coloca a rede treinada para jogar fases novas, sempre as 
 
 ---
 
-## 🕳️ Com e sem o sensor de buraco
+## Com e sem o sensor de buraco
 
 Esta é a comparação mais importante do projeto. As duas cobras abaixo têm o **mesmo tipo de rede** (perceptron de uma camada), o mesmo algoritmo genético e o mesmo tabuleiro. A diferença está nos sensores e nas regras:
 
@@ -474,7 +474,7 @@ A interpretação mais coerente com esses dados é que o sensor e a penalidade *
 
 ---
 
-## 🔄 A cobra aprendeu a correr atrás do próprio rabo
+## A cobra aprendeu a correr atrás do próprio rabo
 
 Assistindo ao GIF da versão final, percebemos que a cobra **persegue o próprio rabo**: a cabeça anda colada ao corpo, ocupando as casas que o rabo acabou de deixar, e essa parece ser a forma mais eficiente que ela encontrou de vencer o jogo. Para confirmar essa observação com números, medimos isso no diagnóstico, contando os passos em que a cabeça entra numa casa que o rabo liberou **há no máximo 20 passos**:
 
@@ -506,7 +506,7 @@ Seguir o rabo é seguro, mas lento: a comida pode estar do outro lado do tabulei
 
 ---
 
-## 🏅 Como jogam os melhores jogadores humanos
+## Como jogam os melhores jogadores humanos
 
 A estratégia que a evolução encontrou é muito parecida com a dos melhores jogadores humanos.
 
@@ -520,7 +520,7 @@ Os programas que jogam Snake de forma perfeita seguem a mesma ideia: calculam um
 
 ---
 
-## 🔧 Parâmetros
+## Parâmetros
 
 Todos ficam no topo do `main.cpp`. Os valores abaixo são os da versão final.
 
@@ -551,7 +551,7 @@ Todos ficam no topo do `main.cpp`. Os valores abaixo são os da versão final.
 
 ---
 
-## 💻 Como compilar e executar
+## Como compilar e executar
 
 ### Requisitos (Windows)
 
@@ -685,7 +685,7 @@ O resultado do treino é apenas uma lista de números: os pesos do perceptron. E
 
 ---
 
-## 📁 Estrutura do projeto
+## Estrutura do projeto
 
 ```
 ├── main.cpp            # jogo, sensores, rede neural, algoritmo genético e gráficos
@@ -726,7 +726,7 @@ No código, as principais partes são:
 
 ---
 
-## 📚 Referências
+## Referências
 
 - DARWIN, C. *On the Origin of Species by Means of Natural Selection*. London: John Murray, 1859.
 - HOLLAND, J. H. *Adaptation in Natural and Artificial Systems*. University of Michigan Press, 1975.
@@ -743,7 +743,7 @@ No código, as principais partes são:
 
 ---
 
-## 👥 Autores
+## Autores
 
 - Gabriel Lueneberg - 14746439
 - Guilherme Magalhães Viana - 14614394
