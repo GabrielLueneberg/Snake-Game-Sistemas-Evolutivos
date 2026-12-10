@@ -1,4 +1,4 @@
-# 🐍 Snake Evolutivo — Perceptron treinado por Algoritmo Genético
+# Snake Evolutivo — Perceptron treinado por Algoritmo Genético
 
 Um agente aprende sozinho a jogar o **jogo da cobrinha (Snake)**. Ninguém programa as regras de como jogar: o "cérebro" da cobra é uma pequena **rede neural (perceptron)**, e os pesos dessa rede são descobertos por um **Algoritmo Genético** inspirado na **teoria da evolução de Charles Darwin**. A cada geração, as cobras mais aptas se reproduzem, seus filhos herdam (com pequenas mutações) os genes dos pais e, aos poucos, a população aprende a buscar comida e a não morrer.
 
@@ -37,7 +37,7 @@ Projeto desenvolvido para a disciplina **SSC0713 (ICMC-USP)**, em C++ com a bibl
 
 ---
 
-## 📑 Sumário
+## Sumário
 
 1. [A teoria de Darwin por trás do algoritmo](#-a-teoria-de-darwin-por-trás-do-algoritmo)
 2. [Visão geral do algoritmo](#-visão-geral-do-algoritmo)
@@ -52,7 +52,7 @@ Projeto desenvolvido para a disciplina **SSC0713 (ICMC-USP)**, em C++ com a bibl
 
 ---
 
-## 🧬 A teoria de Darwin por trás do algoritmo
+## A teoria de Darwin por trás do algoritmo
 
 Em *A Origem das Espécies* (1859), Charles Darwin propôs que as espécies se transformam ao longo do tempo pelo mecanismo de **seleção natural**. A ideia pode ser resumida em alguns princípios:
 
@@ -86,7 +86,7 @@ Um ponto importante é que **a variação é cega**: uma mutação não acontece
 
 ---
 
-## ⚙️ Visão geral do algoritmo
+## Visão geral do algoritmo
 
 ```mermaid
 flowchart TD
@@ -113,7 +113,7 @@ Durante o treino, o programa abre **duas janelas**:
 
 ---
 
-## 🧠 O indivíduo: um perceptron que controla a cobra
+## O indivíduo: um perceptron que controla a cobra
 
 Cada indivíduo é uma **rede neural do tipo perceptron**. A cada passo do jogo:
 
@@ -154,7 +154,7 @@ Com `NEURONIOS_OCULTOS = 0` (padrão) a rede é um **perceptron de uma camada**:
 
 ---
 
-## 🏆 Fitness: como medimos a aptidão
+## Fitness: como medimos a aptidão
 
 O **fitness** é a "nota" de cada indivíduo e faz o papel do ambiente na seleção natural. A cobra não conhece essa nota; ela só é calculada depois que a cobra joga.
 
@@ -175,7 +175,7 @@ O máximo teórico é de **897 comidas** (o tabuleiro tem 30 × 30 = 900 célula
 
 ---
 
-## 🔀 Seleção, cruzamento e mutação
+## Seleção, cruzamento e mutação
 
 ### Elitismo
 Os **2 melhores** indivíduos passam para a próxima geração sem alterações, como um organismo que sobrevive a mais de uma estação reprodutiva. Isso garante que a melhor solução encontrada nunca se perca. Eles também são reavaliados nas fases novas.
@@ -200,7 +200,7 @@ Ninguém diz ao algoritmo qual deve ser o σ. Indivíduos com um σ que gera fil
 
 ---
 
-## 📈 Como ler o gráfico
+## Como ler o gráfico
 
 O gráfico tem dois painéis, com as **gerações** no eixo horizontal.
 
@@ -230,7 +230,7 @@ Os dados de cada geração também são salvos em `evolucao.csv`:
 
 ---
 
-## 🔧 Parâmetros
+## Parâmetros
 
 Todos ficam no topo do `main.cpp`:
 
@@ -253,7 +253,7 @@ Todos ficam no topo do `main.cpp`:
 
 ---
 
-## 💻 Como compilar e executar
+## Como compilar e executar
 
 ### Requisitos (Windows)
 
@@ -327,7 +327,7 @@ O resultado do treino é apenas uma lista de números: os pesos do perceptron. E
 
 ---
 
-## 📁 Estrutura do projeto
+## Estrutura do projeto
 
 ```
 ├── main.cpp            # jogo, rede neural, algoritmo genético e gráficos
@@ -357,7 +357,7 @@ No código, as principais partes são:
 
 ---
 
-## 📚 Referências
+## Referências
 
 - DARWIN, C. *On the Origin of Species by Means of Natural Selection*. London: John Murray, 1859.
 - HOLLAND, J. H. *Adaptation in Natural and Artificial Systems*. University of Michigan Press, 1975.
@@ -368,7 +368,7 @@ No código, as principais partes são:
 
 ---
 
-## 👥 Autores
+## Autores
 
 - Gabriel Lueneberg - 14746439
 - Guilherme Magalhães Viana - 14614394
