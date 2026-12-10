@@ -10,7 +10,7 @@ Projeto desenvolvido para a disciplina **SSC0713 (ICMC-USP)**, em C++ com a bibl
 
 ## Demonstração
 
-### Versão final zerando o jogo
+### Versão final: preenchimento completo do tabuleiro
 
 <!--
   ALTERNATIVA COM VÍDEO (MP4):
@@ -26,9 +26,9 @@ Melhor indivíduo da geração 890 (36 sensores, regras originais + todas as reg
   <img src="docs/jogo_final.gif" alt="Versão final da cobra preenchendo todo o tabuleiro" width="450">
 </p>
 
-### Com e sem o sensor de buraco
+### Comparação visual com e sem o sensor de buraco
 
-À esquerda, a versão final: ela enche o tabuleiro **de fora para dentro, em camadas**, e o espaço livre fica sempre num bloco só. À direita, a versão sem o sensor de buraco: o corpo fica cheio de casas vazias isoladas, até que a cobra se prende. A explicação completa está em [Com e sem o sensor de buraco](#com-e-sem-o-sensor-de-buraco).
+À esquerda, a versão final: ela enche o tabuleiro **de fora para dentro, em camadas**, e o espaço livre fica sempre num bloco só. À direita, a versão sem o sensor de buraco: o corpo fica cheio de casas vazias isoladas, até que a cobra se prende. A explicação completa está em [Comparação com e sem o sensor de buraco](#comparação-com-e-sem-o-sensor-de-buraco).
 
 <table align="center">
   <tr>
@@ -55,24 +55,24 @@ Melhor indivíduo da geração 890 (36 sensores, regras originais + todas as reg
 
 ## Sumário
 
-1. [A teoria de Darwin por trás do algoritmo](#a-teoria-de-darwin-por-trás-do-algoritmo)
+1. [Fundamentação na teoria de Darwin](#fundamentação-na-teoria-de-darwin)
 2. [Visão geral do algoritmo](#visão-geral-do-algoritmo)
-3. [A rede neural em detalhe](#a-rede-neural-em-detalhe)
-4. [Fitness: como medimos a aptidão](#fitness-como-medimos-a-aptidão)
+3. [Rede neural](#rede-neural)
+4. [Função de aptidão (fitness)](#função-de-aptidão-fitness)
 5. [Seleção, cruzamento e mutação](#seleção-cruzamento-e-mutação)
-6. [Como ler o gráfico](#como-ler-o-gráfico)
+6. [Interpretação do gráfico](#interpretação-do-gráfico)
 7. [Resultados](#resultados)
-8. [Com e sem o sensor de buraco](#com-e-sem-o-sensor-de-buraco)
-9. [A cobra aprendeu a correr atrás do próprio rabo](#a-cobra-aprendeu-a-correr-atrás-do-próprio-rabo)
-10. [Como jogam os melhores jogadores humanos](#como-jogam-os-melhores-jogadores-humanos)
+8. [Comparação com e sem o sensor de buraco](#comparação-com-e-sem-o-sensor-de-buraco)
+9. [Comportamento emergente: seguir o próprio rabo](#comportamento-emergente-seguir-o-próprio-rabo)
+10. [Comparação com estratégias de jogadores humanos](#comparação-com-estratégias-de-jogadores-humanos)
 11. [Parâmetros](#parâmetros)
-12. [Como compilar e executar](#como-compilar-e-executar)
+12. [Compilação e execução](#compilação-e-execução)
 13. [Estrutura do projeto](#estrutura-do-projeto)
 14. [Referências](#referências)
 
 ---
 
-## A teoria de Darwin por trás do algoritmo
+## Fundamentação na teoria de Darwin
 
 Em *A Origem das Espécies* (1859), Charles Darwin propôs que as espécies se transformam ao longo do tempo pelo mecanismo de **seleção natural**. A ideia pode ser resumida em alguns princípios:
 
@@ -84,7 +84,7 @@ Em *A Origem das Espécies* (1859), Charles Darwin propôs que as espécies se t
 
 Um ponto importante é que **a variação é cega**: uma mutação não acontece "porque o organismo precisa dela". As mutações são aleatórias, e é a seleção que filtra as úteis. Isso diferencia a teoria de Darwin da teoria de **Lamarck**, para quem as características **adquiridas durante a vida** (como um músculo que cresce com o uso) seriam passadas aos filhos.
 
-### Como cada princípio aparece no código
+### Correspondência entre os princípios e o código
 
 | Princípio de Darwin | No algoritmo |
 |---|---|
@@ -98,7 +98,7 @@ Um ponto importante é que **a variação é cega**: uma mutação não acontece
 | **Seleção natural** | Seleção por torneio: quem tem maior *fitness* tem mais chance de se reproduzir. |
 | **Tempo** | Centenas de gerações (a versão final zerou o jogo pela primeira vez na geração 158 e foi treinada até a 890). |
 
-### O que o algoritmo **não** faz (para respeitar a teoria)
+### Restrições adotadas para manter a coerência com a teoria
 
 - **Não há aprendizado durante a vida.** A rede neural não é treinada por gradiente (*backpropagation*) enquanto joga. O que uma cobra "viveu" na partida **não** passa para os filhos, só os genes passam. Ou seja, não há herança lamarckista.
 - **A mutação é cega.** O valor sorteado na mutação não depende do fitness nem "sabe" em que direção o indivíduo deveria melhorar.
@@ -135,7 +135,7 @@ Durante o treino, o programa abre **duas janelas**:
 
 ---
 
-## A rede neural em detalhe
+## Rede neural
 
 ### Resumo
 
@@ -182,13 +182,13 @@ flowchart LR
     M --> AC["ação da cobra"]
 ```
 
-### Por que só 3 saídas, e por que tudo é relativo à cobra
+### Saídas relativas à direção da cobra
 
 A cobra nunca pode voltar para trás (ela bateria no próprio pescoço), então só existem 3 movimentos possíveis: **reto, esquerda e direita**, sempre em relação à direção atual da cabeça. Os sensores seguem a mesma lógica: "frente" é para onde a cobra está indo, e não o norte do tabuleiro.
 
 Isso faz a rede aprender **uma vez só** cada situação. Uma parede à frente é a mesma entrada se a cobra estiver indo para cima ou para a esquerda, e o mesmo peso responde às duas. Com direções absolutas (norte, sul, leste, oeste), a rede teria de aprender a mesma regra quatro vezes, uma para cada orientação.
 
-### Como o genoma vira a rede
+### Codificação do genoma na rede
 
 O genoma é uma lista de 111 números, lida em ordem pelo `ChooseDirection()`:
 
@@ -199,7 +199,7 @@ O genoma é uma lista de 111 números, lida em ordem pelo `ChooseDirection()`:
 
 Além dos pesos, cada indivíduo carrega o seu **σ** (intensidade de mutação), que também é herdado e evolui (ver [Mutação gaussiana auto-adaptativa](#mutação-gaussiana-auto-adaptativa)). O σ não entra na conta da rede; ele só controla como os filhos desse indivíduo vão variar.
 
-### As 36 entradas, uma a uma
+### Descrição das 36 entradas
 
 Todas as entradas são calculadas em `Game::Sense()`. Na tabela, `L` é o tamanho da cobra e "à frente / à esquerda / à direita" é sempre a casa vizinha da cabeça naquela direção.
 
@@ -216,7 +216,7 @@ Todas as entradas são calculadas em `Game::Sense()`. Na tabela, `L` é o tamanh
 
 As entradas 0 a 29 existem desde a primeira versão do projeto (`SENSORES_AVANCADOS = 1`). As de 30 a 32 foram acrescentadas com `SENSORES_AVANCADOS = 2` e as de 33 a 35 com `SENSORES_AVANCADOS = 3`. Com `SENSORES_AVANCADOS = 0`, a rede usa só 8 entradas simples (perigo imediato e distância ao obstáculo em 3 direções, mais a direção da comida), útil para comparação.
 
-### A ideia central: os sensores fazem a parte difícil
+### Papel dos sensores na solução do problema
 
 Um perceptron de uma camada só consegue fazer **somas ponderadas** das entradas. Ele não planeja caminhos, não tem memória e não "imagina" jogadas futuras. Tudo o que exige raciocínio espacial é feito **pelos sensores**, com buscas em largura no tabuleiro:
 
@@ -224,11 +224,11 @@ Um perceptron de uma camada só consegue fazer **somas ponderadas** das entradas
 - o sensor de **rabo alcançável** pergunta "se eu for por aqui, ainda tenho saída?". Enquanto a cabeça consegue chegar até o rabo, a cobra não está presa, porque o rabo vai abrindo espaço conforme ela anda;
 - o sensor de **buraco** pergunta "se eu for por aqui, deixo para trás um bolsão de casas que vai ficar isolado?".
 
-A rede só precisa aprender **quanto confiar** em cada pergunta. Isso explica por que o perceptron simples superou a versão com camada oculta (ver [Lições dos experimentos](#lições-dos-experimentos)): a parte não linear do problema já está resolvida dentro dos sensores.
+A rede só precisa aprender **quanto confiar** em cada pergunta. Isso explica por que o perceptron simples superou a versão com camada oculta (ver [Discussão dos experimentos](#discussão-dos-experimentos)): a parte não linear do problema já está resolvida dentro dos sensores.
 
 O custo é tempo de processamento: a cada passo são feitas até 9 buscas em largura (3 movimentos × 3 sensores de busca). É por isso que a avaliação da população roda em paralelo.
 
-### O que a rede final aprendeu (os pesos)
+### Pesos aprendidos pela rede final
 
 Como a decisão é o `argmax`, o que importa é a **diferença** entre os pesos de uma mesma entrada nas três saídas. Alguns pesos do melhor indivíduo da geração 890:
 
@@ -246,7 +246,7 @@ Como a decisão é o `argmax`, o que importa é a **diferença** entre os pesos 
 
 Os maiores pesos da rede inteira são os do **sensor de rabo alcançável**, em forma de "diagonal": cada ação recebe um grande prêmio quando ela própria mantém o rabo alcançável e uma grande punição quando é outra ação que mantém. Na prática, a rede aprendeu a regra *"só vá aonde você ainda consegue chegar no seu rabo"*.
 
-### Teste de ablação: o que acontece se desligarmos um sensor?
+### Teste de ablação dos sensores
 
 Para medir a importância de cada grupo de sensores, zeramos os pesos desse grupo no melhor indivíduo (sem treinar de novo) e deixamos a rede jogar as mesmas 200 fases do modo `--diagnostico`:
 
@@ -257,11 +257,11 @@ Para medir a importância de cada grupo de sensores, zeramos os pesos desse grup
 | Sem os 3 pesos do **sensor de rabo alcançável** | 0 | 0 / 200 | 0 |
 
 - Sem o **sensor de rabo**, a cobra não come nada: ela fica girando num quadradinho 2 × 2, literalmente correndo atrás do próprio rabo, até morrer de fome. A preferência embutida no *bias* (virar à direita) só é "freada" por esse sensor.
-- Sem o **sensor de buraco**, a cobra vence as mesmas 151 fases, mas cria **cerca de 50% mais casas presas**. Ou seja, depois de treinada, a rede usa o sensor de buraco como um **ajuste fino**; a estratégia principal (encher o tabuleiro em camadas) já está gravada nos outros pesos. A seção [Com e sem o sensor de buraco](#com-e-sem-o-sensor-de-buraco) discute o que isso significa.
+- Sem o **sensor de buraco**, a cobra vence as mesmas 151 fases, mas cria **cerca de 50% mais casas presas**. Ou seja, depois de treinada, a rede usa o sensor de buraco como um **ajuste fino**; a estratégia principal (encher o tabuleiro em camadas) já está gravada nos outros pesos. A seção [Comparação com e sem o sensor de buraco](#comparação-com-e-sem-o-sensor-de-buraco) discute o que isso significa.
 
 ---
 
-## Fitness: como medimos a aptidão
+## Função de aptidão (fitness)
 
 O **fitness** é a "nota" de cada indivíduo e faz o papel do ambiente na seleção natural. A cobra não conhece essa nota; ela só é calculada depois que a cobra joga. As regras se dividem em **originais**, usadas desde o início do projeto, e **novas**, acrescentadas em duas etapas conforme os experimentos mostravam onde a cobra falhava. A versão final usa todas.
 
@@ -324,7 +324,7 @@ Ninguém diz ao algoritmo qual deve ser o σ. Indivíduos com um σ que gera fil
 
 ---
 
-## Como ler o gráfico
+## Interpretação do gráfico
 
 O gráfico tem dois painéis, com as **gerações** no eixo horizontal.
 
@@ -385,7 +385,7 @@ As "comidas do melhor" são a média das 3 partidas da geração; elas oscilam p
 | + sensor de buraco, custo por passo e penalidade por buraco (do zero) | **primeira vitória nas 3 partidas na geração 158**; da geração 200 em diante, o melhor zera as 3 partidas em 688 de 691 gerações |
 | Gerações (de 890) em que o melhor zerou as 3 partidas | **698** |
 
-### Diagnóstico em fases nunca vistas
+### Diagnóstico em fases inéditas
 
 O modo `--diagnostico` coloca a rede treinada para jogar fases novas, sempre as mesmas (para comparar redes de forma justa). Resultado em **200 fases**:
 
@@ -414,7 +414,7 @@ O modo `--diagnostico` coloca a rede treinada para jogar fases novas, sempre as 
 - Ela **não vai a zero**: é o equilíbrio entre mutação, que cria variação o tempo todo, e seleção, que remove a que atrapalha. Não houve convergência prematura.
 - O **σ** do melhor cai sozinho de 0,5 para ≈ 0,04, sem que ninguém o tenha programado para isso: a mutação auto-adaptativa passou de **exploração** (mutações grandes) para **ajuste fino** (mutações pequenas).
 
-### Lições dos experimentos
+### Discussão dos experimentos
 
 - **O limite de passos criava um teto artificial.** Com um limite de 3 000 passos por partida, o melhor estacionou em ≈ 86 comidas, e a cobra parecia "morrer sem bater em nada": na verdade, a partida acabava por tempo (≈ 35 passos por comida × 86 ≈ 3 000). Hoje o limite é de 500 000 passos, e a tela mostra o motivo do fim de cada partida.
 - **Mais neurônios não significaram um resultado melhor.** Com 16 neurônios ocultos (547 genes), o melhor tinha ≈ 95 comidas na geração 128, contra ≈ 170 do perceptron simples na mesma geração (os dois com 30 sensores e as regras originais). A diferença aparece também na diversidade: no perceptron ela atinge o pico por volta da geração 50 e depois cai, enquanto na rede maior ela continua subindo.
@@ -431,7 +431,7 @@ O modo `--diagnostico` coloca a rede treinada para jogar fases novas, sempre as 
 
 ---
 
-## Com e sem o sensor de buraco
+## Comparação com e sem o sensor de buraco
 
 Esta é a comparação mais importante do projeto. As duas cobras abaixo têm o **mesmo tipo de rede** (perceptron de uma camada), o mesmo algoritmo genético e o mesmo tabuleiro. A diferença está nos sensores e nas regras:
 
@@ -445,7 +445,7 @@ Esta é a comparação mais importante do projeto. As duas cobras abaixo têm o 
   <img src="docs/comparacao_buracos.png" alt="Tabuleiro das duas versões em três momentos da partida" width="900">
 </p>
 
-### O que dá errado sem o sensor de buraco
+### Falhas da versão sem o sensor de buraco
 
 A cobra sem o sensor joga de forma **gulosa**: ela vai até a comida pelo caminho mais curto que pareça seguro naquele instante. Cada curva fechada perto do próprio corpo pode deixar para trás uma casa (ou um pequeno grupo de casas) cercada por corpo e parede. No tabuleiro de baixo, essas casas aparecem como pontos pretos no meio do verde.
 
@@ -457,24 +457,24 @@ Enquanto a cobra é pequena, isso não importa: o corpo anda, o rabo passa e o b
 
 O sensor de rabo alcançável sozinho não resolve isso. Ele garante que *existe* uma saída agora, mas não avisa que a cobra está **desperdiçando espaço** que vai fazer falta mais tarde.
 
-### O que a versão final faz de diferente
+### Estratégia da versão final
 
 A cobra final enche o tabuleiro **de fora para dentro, em camadas**: ela percorre as bordas, depois uma faixa mais para dentro, e assim por diante, com o corpo encostado no próprio corpo. O espaço livre fica sempre **num bloco retangular só**, no meio do tabuleiro (tabuleiro de cima). Quando a comida aparece dentro desse bloco, ela entra, come e continua o padrão sem cortar o espaço em dois.
 
 O preço é a velocidade: ela gasta **227 passos por comida** (124 na versão sem sensor), e ≈ 333 passos por comida na segunda metade do jogo. Esse "passeio" longo é o que a deixa segura.
 
-### O que exatamente causou a melhora?
+### Origem da melhora: sensor e penalidade
 
 Duas coisas mudaram juntas entre as duas versões: o **sensor** de buraco (a informação) e a **penalidade** por buraco no fitness (o motivo para usar a informação). Os dados ajudam a separar o efeito de cada uma:
 
-- **Desligando o sensor na rede já treinada** (pesos zerados, ver [Teste de ablação](#teste-de-ablação-o-que-acontece-se-desligarmos-um-sensor)), a cobra continua zerando as mesmas 151 de 200 fases (76%), mas cria **cerca de 50% mais casas presas**. O sensor ainda é usado, mas a estratégia de camadas já está gravada nos outros pesos.
+- **Desligando o sensor na rede já treinada** (pesos zerados, ver [Teste de ablação](#teste-de-ablação-dos-sensores)), a cobra continua zerando as mesmas 151 de 200 fases (76%), mas cria **cerca de 50% mais casas presas**. O sensor ainda é usado, mas a estratégia de camadas já está gravada nos outros pesos.
 - **Com o sensor, mas sem a penalidade** (experimento #4, regras originais + fim de jogo), a população evoluiu **mais rápido** no começo: 567 comidas na geração 115, contra 525 da versão final na mesma geração. O sensor, portanto, acelera a descoberta de bons comportamentos.
 
 A interpretação mais coerente com esses dados é que o sensor e a penalidade **trabalham juntos durante a evolução**: o sensor dá à rede um sinal direto de que um movimento é ruim, e a penalidade faz a seleção premiar quem presta atenção a esse sinal. Com o tempo, a população encontrou uma estratégia (encher em camadas) que quase não cria buracos, e o sensor passou a ser só um ajuste fino. Para separar de forma rigorosa os dois efeitos, seria preciso treinar do zero as duas variações que faltam (sensor sem penalidade até o fim, e penalidade sem sensor), de preferência com várias sementes (`GA_SEED`).
 
 ---
 
-## A cobra aprendeu a correr atrás do próprio rabo
+## Comportamento emergente: seguir o próprio rabo
 
 Assistindo ao GIF da versão final, percebemos que a cobra **persegue o próprio rabo**: a cabeça anda colada ao corpo, ocupando as casas que o rabo acabou de deixar, e essa parece ser a forma mais eficiente que ela encontrou de vencer o jogo. Para confirmar essa observação com números, medimos isso no diagnóstico, contando os passos em que a cabeça entra numa casa que o rabo liberou **há no máximo 20 passos**:
 
@@ -485,7 +485,7 @@ Assistindo ao GIF da versão final, percebemos que a cobra **persegue o próprio
 
 Na segunda metade do jogo, **quase metade dos passos** da cobra final é seguindo o próprio rabo. A cobra sem o sensor praticamente nunca faz isso.
 
-### Por que essa é a estratégia certa
+### Justificativa da estratégia
 
 Ninguém programou esse comportamento: ele surgiu porque é a forma mais segura de não se prender.
 
@@ -496,7 +496,7 @@ Ninguém programou esse comportamento: ele surgiu porque é a forma mais segura 
 
 O teste de ablação mostra o outro lado da moeda: **sem o sensor de rabo**, essa preferência por girar vira um defeito, e a cobra fica presa num quadradinho 2 × 2 correndo atrás do rabo para sempre, sem comer, até morrer de fome. O sensor é o que transforma "girar atrás do rabo" em "girar atrás do rabo **cobrindo o tabuleiro**".
 
-### O custo da estratégia
+### Custo da estratégia
 
 Seguir o rabo é seguro, mas lento: a comida pode estar do outro lado do tabuleiro, e a cobra só chega até ela quando o "circuito" passa por lá. Isso explica as **37 mortes por fome** (18,5%) no diagnóstico: a cobra fica dando voltas seguras e não chega à comida antes do limite de `300 + 2 × tamanho` passos. Algumas ideias para reduzir isso:
 
@@ -506,7 +506,7 @@ Seguir o rabo é seguro, mas lento: a comida pode estar do outro lado do tabulei
 
 ---
 
-## Como jogam os melhores jogadores humanos
+## Comparação com estratégias de jogadores humanos
 
 A estratégia que a evolução encontrou é muito parecida com a dos melhores jogadores humanos.
 
@@ -551,7 +551,7 @@ Todos ficam no topo do `main.cpp`. Os valores abaixo são os da versão final.
 
 ---
 
-## Como compilar e executar
+## Compilação e execução
 
 ### Requisitos (Windows)
 
@@ -592,7 +592,7 @@ cd ".\out\build\GCC 16.2.0 x86_64-w64-mingw32 (ucrt64)"
 - Modo `--jogar`: **R** inicia uma nova partida.
 - Janela do gráfico: **S** salva o gráfico em alta resolução (`grafico_fitness.png`, 2400 × 1500). O PNG também é salvo automaticamente no fim do treino.
 
-### Desempenho: avaliação em paralelo
+### Avaliação em paralelo
 
 A avaliação da população é a parte mais pesada do treino: são 500 indivíduos × 3 partidas por geração. Como cada indivíduo joga de forma independente, o programa distribui os indivíduos entre os núcleos do processador, e vários jogam ao mesmo tempo. A constante `NUM_THREADS` define quantos núcleos usar (`18` no código atual; `0` = automático, todos os processadores lógicos menos um).
 
@@ -619,7 +619,7 @@ A pasta usada é escolhida automaticamente a partir das constantes do `main.cpp`
 | `grafico_fitness.png` | Gráfico da evolução (2400 × 1500) |
 | `melhor_jogando.gif` | Animação de uma partida do melhor da última geração |
 
-### Continuando um treino
+### Continuação de um treino
 
 Se a curva ainda estiver subindo no fim do treino (sem convergir), não é preciso recomeçar do zero. A cada geração, o programa salva a **população inteira** em `populacao.txt`, junto com o estado do sorteio aleatório. Para treinar mais:
 
@@ -663,7 +663,7 @@ O novo experimento começa da população salva em `resultados\perceptron\`, mas
 
 A rede treinada joga fases que nunca viu, em paralelo, sem treinar nada. O resumo mostra a média, a mediana, o mínimo e o máximo de comidas, a média de passos por comida (quanto a cobra "passeia") e **como as partidas terminaram** (vitória, corpo, parede, fome ou limite de passos), com a média de comidas de cada caso. As fases são sempre as mesmas, então dá para comparar redes diferentes de forma justa.
 
-### Interrompendo um treino
+### Interrupção de um treino
 
 O treino pode ser interrompido a qualquer momento: **Ctrl+C** no terminal ou fechando a janela do jogo. Como tudo é salvo a cada geração, só se perde a geração que estava em andamento. Depois de interromper:
 
@@ -671,7 +671,7 @@ O treino pode ser interrompido a qualquer momento: **Ctrl+C** no terminal ou fec
 - `.\main.exe --jogar` já funciona com a rede da última geração salva;
 - `.\main.exe --sem-janela --continuar` retoma o treino de onde parou.
 
-### Usando a rede treinada
+### Uso da rede treinada
 
 O resultado do treino é apenas uma lista de números: os pesos do perceptron. Eles são salvos em `melhor_individuo.txt` a cada geração. O modo `--jogar` carrega esse arquivo e usa a rede **sem treinar de novo**, em fases sorteadas que a cobra nunca viu durante o treino. Assim dá para medir se ela realmente aprendeu a jogar (generalização). A tela mostra o recorde e a média de comidas das partidas.
 
