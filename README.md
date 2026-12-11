@@ -160,6 +160,14 @@ ação escolhida = a de maior yₒ
 
 onde `xᵢ` são os 36 sensores, `wₒ,ᵢ` é o peso que liga o sensor `i` à ação `o` e `bₒ` é o *bias* da ação. Como só importa **qual** saída é a maior, não faz diferença aplicar uma função de ativação monotônica (sigmoide, tanh) nas saídas: o resultado do `argmax` seria o mesmo. Por isso as saídas são lineares.
 
+A figura abaixo resume o funcionamento da rede a cada passo do jogo. À esquerda, o que a cobra enxerga: os raios de visão em 8 direções saem da cabeça, e os 36 sensores são agrupados pelo que medem (em verde-escuro, os dois sensores que simulam o próximo passo com busca em largura). No centro, cada uma das 3 saídas soma todas as entradas ponderadas pelos seus pesos, mais o *bias*. À direita, a maior soma decide a ação, sempre relativa à cabeça da cobra.
+
+<p align="center">
+  <img src="docs/diagrama_rede_neural.png" alt="Diagrama da rede neural: sensores da cobra, soma ponderada nas 3 saídas e decisão por argmax" width="900">
+</p>
+
+O mesmo fluxo, em forma de esquema:
+
 ```mermaid
 flowchart LR
     subgraph E["36 entradas (sensores)"]
@@ -485,6 +493,12 @@ Assistindo ao GIF da versão final, percebemos que a cobra **persegue o próprio
 
 Na segunda metade do jogo, **quase metade dos passos** da cobra final é seguindo o próprio rabo. A cobra sem o sensor praticamente nunca faz isso.
 
+O GIF abaixo mostra esse comportamento em velocidade reduzida (um passo por quadro). É a versão final em uma das fases de teste, com a cobra já com 520 casas: a cabeça (azul) avança pelo corredor preto que o próprio rabo vai liberando, sem ir atrás da comida.
+
+<p align="center">
+  <img src="docs/seguindo_rabo.gif" alt="Versão final, com 520 casas, seguindo o próprio rabo em velocidade reduzida" width="400">
+</p>
+
 ### Justificativa da estratégia
 
 Ninguém programou esse comportamento: ele surgiu porque é a forma mais segura de não se prender.
@@ -694,6 +708,8 @@ O resultado do treino é apenas uma lista de números: os pesos do perceptron. E
 ├── README.md
 └── docs/                              # imagens usadas neste README
     ├── jogo_final.gif                 # versão final zerando o jogo
+    ├── seguindo_rabo.gif              # trecho em velocidade reduzida: a cobra seguindo o rabo
+    ├── diagrama_rede_neural.png       # diagrama do funcionamento da rede neural
     ├── grafico_final.png              # evolução da versão final
     ├── jogo_sem_sensor_buraco.gif     # versão sem sensor de buraco
     ├── grafico_sem_sensor_buraco.png  # evolução da versão sem sensor de buraco
