@@ -8,6 +8,18 @@ Projeto desenvolvido para a disciplina **SSC0713 (ICMC-USP)**, em C++ com a bibl
 
 ---
 
+## Vídeo de apresentação
+
+A apresentação do projeto (cerca de 10 minutos) explica a motivação, a implementação do algoritmo genético e da rede neural, a função de aptidão, os resultados e a comparação com e sem o sensor de buraco. Clique na imagem para assistir no YouTube:
+
+<p align="center">
+  <a href="https://youtu.be/Ex_y4Kz6sXA">
+    <img src="https://img.youtube.com/vi/Ex_y4Kz6sXA/hqdefault.jpg" alt="Vídeo de apresentação do projeto Snake Evolutivo no YouTube" width="560">
+  </a>
+</p>
+
+Link direto: [youtu.be/Ex_y4Kz6sXA](https://youtu.be/Ex_y4Kz6sXA)
+
 ## Demonstração
 
 ### Versão final: preenchimento completo do tabuleiro
